@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunset Boulevard</title>
+<!--
+  Polished Three.js starter: a drivable city street at golden hour.
+  It is a BASELINE to build on, not a finished game. Every technique in it is
+  explained in references/threejs-recipes.md. Swap the art direction (palette,
+  sun angle, fog, grade) to fit your game before adding gameplay.
+
+  Quality: ?q=low disables ambient occlusion and shrinks shadows (for weak GPUs).
+  Controls: W/S or arrows = throttle/brake, A/D = steer. Autopilot until you press a key.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --hud: #fff4e6; --accent: #ff4f8b; }
+  html, body { margin: 0; height: 100%; background: #120c14; overflow: hidden; }
+  canvas { display: block; }
+  .hud { position: fixed; inset: 0; pointer-events: none; font-family: Rajdhani, 'Segoe UI', system-ui, sans-serif; color: var(--hud); }
+  .speed { position: absolute; right: 48px; bottom: 36px; text-align: right; transform: skewX(-8deg);
+           text-shadow: 0 0 18px rgba(255, 79, 139, .55), 0 2px 0 rgba(0,0,0,.35); }
+  .speed b { display: block; font-size: 84px; line-height: .9; font-weight: 700; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  .speed span { font-size: 18px; letter-spacing: 6px; opacity: .8; }
+  .title { position: absolute; left: 44px; top: 32px; font-size: 22px; font-weight: 700; letter-spacing: 8px; transform: skewX(-8deg);
+           text-shadow: 0 0 14px rgba(255, 180, 120, .6); }
+  .title small { display: block; font-size: 13px; letter-spacing: 4px; opacity: .65; font-weight: 500; }
+  .hint { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); font-size: 14px; letter-spacing: 3px; opacity: .55;
+          transition: opacity 1s; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="hud">
+  <div class="title">SUNSET BLVD<small>GOLDEN HOUR</small></div>
+  <div class="speed"><b id="spd">0</b><span>KM/H</span></div>
+  <div class="hint" id="hint">W A S D TO DRIVE</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+
+const LOW = new URLSearchParams(location.search).get('q') === 'low';
+
+// ---------- ART DIRECTION: change these first ----------
+const ART = {
+  sunElevationDeg: 5,          // low sun = long shadows + warm light. Noon looks flat.
+  sunAzimuthDeg: 200,          // sun ahead of the driver: backlit, dramatic silhouettes
+  sunColor: 0xffb27a,
+  sunIntensity: 3.2,
+  skyFill: 0x8fa7ff, groundFill: 0x5a3a2a, fillIntensity: 0.55,  // cool sky vs warm bounce
+  fogColor: 0xc98272, fogDensity: 0.0026,                         // matches the horizon
+  exposure: 0.55,
+  facadePalette: ['#e9d6c2', '#d8b4a6', '#a9bccb', '#c7c2b0', '#e3c08f', '#9e9aa8', '#cfa1a7'],
+  carColors: ['#d1123f', '#f2f2f2', '#111317', '#1f5fbf', '#f0b429', '#2c7a5b', '#7b2d8b'],
+  windowGlow: '#ffc98a',
+};
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;    // applied by OutputPass
+renderer.toneMappingExposure = ART.exposure;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(ART.fogColor, ART.fogDensity);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 4000);
+// near = 0.5, not 0.01: depth precision is spent close to the near plane, and a tiny near
+// value makes stacked surfaces (road on ground, decals) z-fight and vanish at a distance.
+
+// ---------- sky + image-based lighting ----------
+const sky = new Sky();
+sky.scale.setScalar(10000);
+const su = sky.material.uniforms;
+su.turbidity.value = 5; su.rayleigh.value = 3.2; su.mieCoefficient.value = 0.006; su.mieDirectionalG.value = 0.86;
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1,
+  THREE.MathUtils.degToRad(90 - ART.sunElevationDeg), THREE.MathUtils.degToRad(ART.sunAzimuthDeg));
+su.sunPosition.value.copy(sunDir);
+scene.add(sky);
+{ // Image-based lighting from an art-directed gradient dome, NOT the physical sky:
+  // the Sky shader's sun disc is so bright that every glossy surface turns white.
+  // A soft dome you control gives the same mood with readable colours.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { uSun: { value: sunDir }, uZenith: { value: new THREE.Color(0x3a4d8f) },
+      uHorizon: { value: new THREE.Color(0xf0a070) }, uGround: { value: new THREE.Color(0x2a2024) }, uSunCol: { value: new THREE.Color(0xffc48a) } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `uniform vec3 uSun, uZenith, uHorizon, uGround, uSunCol; varying vec3 vDir;
+      void main(){
+        float h = vDir.y;
+        vec3 c = h > 0. ? mix(uHorizon, uZenith, pow(h, .45)) : mix(uHorizon, uGround, pow(-h, .3));
+        c += uSunCol * pow(max(dot(vDir, uSun), 0.), 12.) * 2.5;   // soft sun glow, no hot disc
+        gl_FragColor = vec4(c, 1.);
+      }`,
+  })));
+  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+  scene.environmentIntensity = 0.8;
+}
+
+const sun = new THREE.DirectionalLight(ART.sunColor, ART.sunIntensity);
+sun.castShadow = true;
+sun.shadow.mapSize.setScalar(LOW ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 300 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(ART.skyFill, ART.groundFill, ART.fillIntensity));
+
+// ---------- procedural textures (no asset files needed) ----------
+function canvasTex(size, draw, { srgb = true, repeat = true } = {}) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+function speckle(g, s, n, alpha, light) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = light ? `rgba(255,255,255,${Math.random() * alpha})` : `rgba(0,0,0,${Math.random() * alpha})`;
+    const r = Math.random() * 2.2; g.fillRect(Math.random() * s, Math.random() * s, r, r);
+  }
+}
+// Road: 16 m wide, 16 m per texture repeat. Asphalt grain, stains, worn paint.
+const ROAD_W = 16, WALK_W = 5;
+const roadMap = canvasTex(1024, (g, s) => {
+  g.fillStyle = '#34323a'; g.fillRect(0, 0, s, s);
+  speckle(g, s, 60000, 0.35, false); speckle(g, s, 30000, 0.12, true);
+  for (let i = 0; i < 18; i++) { // oil / tyre stains in the lane centres
+    const x = pick([0.125, 0.375, 0.625, 0.875]) * s + rand(-20, 20);
+    const gr = g.createRadialGradient(x, rand(0, s), 0, x, rand(0, s), rand(30, 90));
+    gr.addColorStop(0, 'rgba(10,10,14,.35)'); gr.addColorStop(1, 'rgba(10,10,14,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  }
+  const paint = (x, w, col, dash) => {
+    g.fillStyle = col;
+    for (let y = 0; y < s; y += dash ? s / 4 : s) g.fillRect(x * s - w / 2, y, w, dash ? s / 8 : s);
+  };
+  paint(0.03, 10, '#d9d4c8'); paint(0.97, 10, '#d9d4c8');
+  paint(0.25, 9, '#e8e4da', true); paint(0.75, 9, '#e8e4da', true);
+  paint(0.493, 7, '#e0a526'); paint(0.507, 7, '#e0a526');
+  speckle(g, s, 25000, 0.5, false); // wear the paint
+});
+// Roughness map: green channel. Darker = glossier. Patches of "damp" asphalt pick up sky reflections.
+const roadRough = canvasTex(512, (g, s) => {
+  g.fillStyle = 'rgb(0,200,0)'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 40; i++) {
+    const x = rand(0, s), y = rand(0, s), r = rand(20, 80);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(0,70,0,.9)'); gr.addColorStop(1, 'rgba(0,70,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  }
+}, { srgb: false });
+const concrete = canvasTex(512, (g, s) => {
+  g.fillStyle = '#9d968e'; g.fillRect(0, 0, s, s);
+  speckle(g, s, 40000, 0.18, false); speckle(g, s, 20000, 0.15, true);
+  g.strokeStyle = 'rgba(40,35,30,.45)'; g.lineWidth = 3;
+  for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * s / 4); g.lineTo(s, i * s / 4); g.stroke(); }
+});
+// Facades: one 32 m x 32 m tile = 8 floors x 8 bays. Random lit windows so repeats are hard to spot.
+const FACADE = 32, BAYS = 8;
+function facadeSet(style) {
+  const lit = [];
+  for (let i = 0; i < BAYS * BAYS; i++) lit.push(Math.random() < 0.28);
+  const cell = 1024 / BAYS;
+  const win = style === 'tall'
+    ? { x: cell * 0.12, y: cell * 0.08, w: cell * 0.76, h: cell * 0.78 }   // glassy office
+    : { x: cell * 0.25, y: cell * 0.22, w: cell * 0.5, h: cell * 0.5 };   // apartment
+  const each = (g, fn) => { for (let i = 0; i < BAYS; i++) for (let j = 0; j < BAYS; j++) fn(i * cell, j * cell, lit[i * BAYS + j], i, j); };
+  const map = canvasTex(1024, (g, s) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);                    // tinted per building by vertex colour
+    speckle(g, s, 30000, 0.10, false);
+    g.fillStyle = 'rgba(0,0,0,.18)'; for (let j = 0; j < BAYS; j++) g.fillRect(0, j * cell + cell - 6, s, 6); // floor slabs
+    each(g, (x, y, on) => {
+      g.fillStyle = on ? '#3a2e28' : '#1d2433';
+      g.fillRect(x + win.x, y + win.y, win.w, win.h);
+      g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x + win.x, y + win.y, win.w, 4);         // sill highlight
+      if (style !== 'tall') { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + win.x - 4, y + win.y + win.h, win.w + 8, 6); }
+    });
+  });
+  const emissive = canvasTex(1024, (g, s) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
+    each(g, (x, y, on) => {
+      if (!on) return;
+      const warm = Math.random() < 0.8;
+      g.fillStyle = warm ? ART.windowGlow : '#b9d7ff';
+      g.globalAlpha = rand(0.45, 1); g.fillRect(x + win.x, y + win.y, win.w, win.h); g.globalAlpha = 1;
+      if (Math.random() < 0.5) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x + win.x + rand(0, win.w * .6), y + win.y, win.w * .3, win.h); } // curtains
+    });
+  });
+  const rough = canvasTex(1024, (g, s) => {
+    g.fillStyle = 'rgb(0,235,0)'; g.fillRect(0, 0, s, s);
+    each(g, (x, y) => { g.fillStyle = 'rgb(0,30,0)'; g.fillRect(x + win.x, y + win.y, win.w, win.h); }); // glass is glossy
+  }, { srgb: false });
+  return new THREE.MeshStandardMaterial({
+    map, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 2.2, roughnessMap: rough, roughness: 1,
+    metalness: 0.05, vertexColors: true,
+  });
+}
+const glowTex = canvasTex(128, (g, s) => {
+  const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+}, { repeat: false });
+
+// ---------- world ----------
+const LEN = 1600, HALF = LEN / 2;
+const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, LEN),
+  new THREE.MeshStandardMaterial({ map: roadMap, roughnessMap: roadRough, roughness: 1, metalness: 0 }));
+roadMap.repeat.set(1, LEN / 16); roadRough.repeat.set(1, LEN / 40);
+road.rotation.x = -Math.PI / 2; road.receiveShadow = true; scene.add(road);
+
+concrete.repeat.set(1, LEN / 5);
+for (const side of [-1, 1]) {
+  // sidewalk runs 3 m under the buildings so no gap/seam shows at their base
+  const walk = new THREE.Mesh(new THREE.BoxGeometry(WALK_W + 3, 0.18, LEN), new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.9 }));
+  walk.position.set(side * (ROAD_W / 2 + (WALK_W + 3) / 2), 0.09, 0); walk.receiveShadow = true; scene.add(walk);
+  const curb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, LEN), new THREE.MeshStandardMaterial({ color: 0xbdb5aa, roughness: 0.7 }));
+  curb.position.set(side * (ROAD_W / 2 + 0.15), 0.11, 0); curb.receiveShadow = true; scene.add(curb);
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ color: 0x3b3236, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.3;   // well below the road: 2 cm gaps z-fight ground.receiveShadow = true; scene.add(ground);
+
+// Buildings: boxes whose UVs are scaled to real-world metres so windows never stretch,
+// merged into one draw call per facade style. Two rows deep + rare towers = layered skyline.
+function buildingGeo(w, h, d, x, z, tint) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv, ou = Math.floor(Math.random() * BAYS) / BAYS, ov = Math.floor(Math.random() * BAYS) / BAYS;
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+    const i = f * 4 + k;
+    if (f === 2 || f === 3) { uv.setXY(i, 0.02, 0.995); continue; }       // roof/floor: plain wall colour
+    const faceW = f < 2 ? d : w;
+    uv.setXY(i, uv.getX(i) * faceW / FACADE + ou, uv.getY(i) * h / FACADE + ov);
+  }
+  const col = new THREE.Color(tint), cols = [];
+  for (let i = 0; i < uv.count; i++) cols.push(col.r, col.g, col.b);
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geo.translate(x, h / 2, z);
+  return geo;
+}
+const styles = { apt: { mat: facadeSet('apt'), geos: [] }, tall: { mat: facadeSet('tall'), geos: [] } };
+const roofGeos = [];
+for (const side of [-1, 1]) for (const row of [0, 1]) {
+  let z = -HALF;
+  while (z < HALF) {
+    const w = rand(14, 30), d = rand(14, 24);
+    const tower = Math.random() < (row ? 0.22 : 0.06);
+    const h = tower ? rand(55, 110) : rand(9, row ? 40 : 26);
+    const x = side * (ROAD_W / 2 + WALK_W + 1 + d / 2 + row * 34);
+    const st = tower || h > 30 ? styles.tall : styles.apt;
+    st.geos.push(buildingGeo(d, h, w, x, z + w / 2, pick(ART.facadePalette)));
+    if (Math.random() < 0.7) { // rooftop clutter breaks the perfect box silhouette
+      const rw = rand(3, 7);
+      roofGeos.push(new THREE.BoxGeometry(rw, rand(1.5, 4), rw).translate(x + rand(-d / 4, d / 4), h + 1, z + w / 2 + rand(-w / 4, w / 4)));
+    }
+    z += w + rand(1, 6);
+  }
+}
+for (const st of Object.values(styles)) {
+  const m = new THREE.Mesh(mergeGeometries(st.geos), st.mat);
+  m.castShadow = m.receiveShadow = true; scene.add(m);
+}
+const roofs = new THREE.Mesh(mergeGeometries(roofGeos), new THREE.MeshStandardMaterial({ color: 0x6b6460, roughness: 0.8 }));
+roofs.castShadow = true; scene.add(roofs);
+
+// Palm trees: one merged geometry, drawn with InstancedMesh (hundreds for the price of one).
+function palmGeometry() {
+  const parts = [];
+  const trunk = new THREE.CylinderGeometry(0.16, 0.32, 9, 7, 6);
+  const p = trunk.attributes.position;           // gentle bend
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) + 4.5; p.setX(i, p.getX(i) + 0.012 * y * y); }
+  trunk.translate(0, 4.5, 0); parts.push(trunk);
+  for (let i = 0; i < 8; i++) {
+    const leaf = new THREE.PlaneGeometry(0.9, 4.2, 1, 6);
+    const lp = leaf.attributes.position;
+    for (let k = 0; k < lp.count; k++) {
+      const t = (lp.getY(k) + 2.1) / 4.2;           // droop along the frond
+      lp.setZ(k, -t * t * 2.2); lp.setX(k, lp.getX(k) * (1 - t * 0.85));
+    }
+    leaf.translate(0, 2.1, 0); leaf.rotateX(-1.2); leaf.rotateY(i / 8 * Math.PI * 2 + rand(-.2, .2));
+    leaf.translate(0.97, 9, 0); parts.push(leaf);
+  }
+  parts.forEach(g => g.deleteAttribute('uv'));
+  return mergeGeometries(parts.map(g => g.toNonIndexed()));
+}
+const palmGeo = palmGeometry();
+const PALMS_PER_SIDE = Math.floor(LEN / 22);
+const palms = new THREE.InstancedMesh(palmGeo, new THREE.MeshStandardMaterial({ color: 0x3f5a36, roughness: 0.85, side: THREE.DoubleSide }), PALMS_PER_SIDE * 2);
+palms.castShadow = true;
+const lampPole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.13, 8, 6).translate(0, 4, 0),
+  new THREE.MeshStandardMaterial({ color: 0x2b2b30, metalness: 0.7, roughness: 0.4 }), PALMS_PER_SIDE * 2);
+const lampArm = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 0.12, 0.2).translate(-1.1, 8, 0), lampPole.material, PALMS_PER_SIDE * 2);
+const lampBulb = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.12, 0.35).translate(-2.1, 7.92, 0),
+  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffd7a0, emissiveIntensity: 9 }), PALMS_PER_SIDE * 2);
+// Fake light pools: additive gradient decals. Real point lights x100 would kill the frame rate.
+const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb070, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }),
+  PALMS_PER_SIDE * 2);
+lampPole.castShadow = lampArm.castShadow = true;
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3();
+let n = 0;
+for (const side of [-1, 1]) for (let i = 0; i < PALMS_PER_SIDE; i++, n++) {
+  const z = -HALF + i * 22 + rand(-2, 2);
+  const sc = rand(0.85, 1.3);
+  q.setFromEuler(new THREE.Euler(0, rand(0, Math.PI * 2), 0));
+  palms.setMatrixAt(n, m4.compose(v.set(side * (ROAD_W / 2 + WALK_W - 1.2), 0.18, z), q, s3.setScalar(sc)));
+  const lz = z + 11, lx = side * (ROAD_W / 2 + 0.9);
+  q.setFromEuler(new THREE.Euler(0, side > 0 ? 0 : Math.PI, 0));
+  m4.compose(v.set(lx, 0.18, lz), q, s3.setScalar(1));
+  lampPole.setMatrixAt(n, m4); lampArm.setMatrixAt(n, m4); lampBulb.setMatrixAt(n, m4);
+  pools.setMatrixAt(n, new THREE.Matrix4().makeTranslation(lx - side * 2.4, 0.08, lz));
+}
+scene.add(palms, lampPole, lampArm, lampBulb, pools);
+
+// ---------- cars ----------
+const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0f14, roughness: 0.05, metalness: 0.2, clearcoat: 1 });
+const tyreMat = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
+const rimMat = new THREE.MeshStandardMaterial({ color: 0xcfd3d6, metalness: 1, roughness: 0.25 });
+const headMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xfff1d6, emissiveIntensity: 12 });
+const tailMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff1a2a, emissiveIntensity: 6 });
+const bodyGeo = new RoundedBoxGeometry(2.0, 0.75, 4.5, 4, 0.28);
+const cabinGeo = new RoundedBoxGeometry(1.7, 0.6, 2.3, 4, 0.3);
+const windowGeo = new RoundedBoxGeometry(1.76, 0.36, 2.2, 3, 0.16); // glass band; the roof stays painted
+const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.3, 18).rotateZ(Math.PI / 2);
+const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.32, 10).rotateZ(Math.PI / 2);
+function makeCar(color) {
+  const car = new THREE.Group();
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.3, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; car.add(m); return m; };
+  add(bodyGeo, paint, 0, 0.68, 0);
+  add(cabinGeo, paint, 0, 1.25, 0.25);
+  add(windowGeo, glassMat, 0, 1.22, 0.25);
+  const wheels = [];
+  for (const [x, z] of [[-0.92, -1.45], [0.92, -1.45], [-0.92, 1.45], [0.92, 1.45]]) {
+    const w = add(wheelGeo, tyreMat, x, 0.38, z); w.add(new THREE.Mesh(rimGeo, rimMat)); wheels.push(w);
+  }
+  for (const x of [-0.65, 0.65]) {
+    add(new THREE.BoxGeometry(0.45, 0.14, 0.05), headMat, x, 0.78, -2.25);
+    add(new THREE.BoxGeometry(0.5, 0.12, 0.05), tailMat, x, 0.82, 2.25);
+  }
+  car.userData.wheels = wheels;
+  return car;
+}
+const player = makeCar(ART.carColors[0]);
+player.position.set(2, 0, 120);
+scene.add(player);
+const headlight = new THREE.SpotLight(0xfff1d6, 60, 60, 0.5, 0.6, 1.6);
+headlight.position.set(0, 0.9, -2.2); headlight.target.position.set(0, 0, -20);
+player.add(headlight, headlight.target);
+
+const traffic = [];
+// One speed per lane, cars evenly spaced: traffic never drives through itself.
+const LANES = [{ x: 2, dir: -1, speed: 12 }, { x: 6, dir: -1, speed: 9 }, { x: -2, dir: 1, speed: 13 }, { x: -6, dir: 1, speed: 10 }];
+for (const lane of LANES) for (let i = 0; i < 5; i++) {
+  const car = makeCar(pick(ART.carColors.slice(1)));
+  car.position.set(lane.x, 0, -HALF + (i + rand(0.1, 0.6)) * LEN / 5);
+  car.rotation.y = lane.dir < 0 ? 0 : Math.PI;
+  Object.assign(car.userData, { speed: lane.speed, dir: lane.dir });
+  scene.add(car); traffic.push(car);
+}
+// nearest traffic car ahead of the player in a lane (player drives toward -Z)
+const gapAhead = laneX => traffic.reduce((best, c) => {
+  const dz = player.position.z - c.position.z;
+  return Math.abs(c.position.x - laneX) < 1.8 && dz > 0 ? Math.min(best, dz) : best;
+}, Infinity);
+
+// ---------- post-processing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+let gtao;
+if (!LOW) {
+  gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  gtao.updateGtaoMaterial({ radius: 0.6, distanceFallOff: 1, thickness: 1.5 });
+  gtao.blendIntensity = 0.8;
+  composer.addPass(gtao);
+}
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.6, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());               // tone mapping + sRGB happen here
+const grade = new ShaderPass({                    // colour grade in display space
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uSat: { value: 1.12 }, uContrast: { value: 1.06 },
+    uShadow: { value: new THREE.Vector3(-0.01, 0.0, 0.05) }, uHigh: { value: new THREE.Vector3(0.05, 0.015, -0.03) },
+    uVignette: { value: 0.55 }, uGrain: { value: 0.03 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime, uSat, uContrast, uVignette, uGrain; uniform vec3 uShadow, uHigh; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(.2126,.7152,.0722));
+      c = mix(vec3(l), c, uSat);
+      c = (c - .5) * uContrast + .5;
+      c += uShadow * (1. - l) + uHigh * l;                         // split toning: cool shadows, warm highlights
+      vec2 d = vUv - .5; c *= 1. - uVignette * dot(d, d) * 1.6;
+      c += (fract(sin(dot(vUv * 1000. + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * uGrain;
+      gl_FragColor = vec4(c, 1.);
+    }`,
+});
+composer.addPass(grade);
+composer.addPass(new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()));
+
+// ---------- input, driving, camera ----------
+const keys = {};
+let autopilot = true, audio;
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (autopilot) { autopilot = false; document.getElementById('hint').style.opacity = 0; startAudio(); }
+});
+addEventListener('keyup', e => keys[e.code] = false);
+const state = { speed: 14, heading: 0, steer: 0, roll: 0, pitch: 0, shake: 0 };
+const fwd = new THREE.Vector3(), camPos = new THREE.Vector3(), lookAt = new THREE.Vector3();
+let laneTimer = 0, laneTarget = 2;
+
+function startAudio() {                       // tiny engine synth: two detuned oscillators through a low-pass
+  try {
+    const ctx = new AudioContext(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 0.04;
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square';
+    o1.connect(f); o2.connect(f); f.connect(g); g.connect(ctx.destination); o1.start(); o2.start();
+    audio = { o1, o2, f };
+  } catch { /* audio is optional */ }
+}
+
+function update(dt, t) {
+  let throttle = 0, steerIn = 0;
+  if (autopilot) {                             // demo drive so the scene is never static
+    const other = laneTarget === 2 ? 6 : 2, gap = gapAhead(laneTarget);
+    laneTimer -= dt;
+    if ((gap < 40 || laneTimer < 0) && gapAhead(other) > 45) { laneTarget = other; laneTimer = rand(5, 9); }
+    throttle = gapAhead(laneTarget) < 25 ? -0.8 : state.speed < 24 ? 0.6 : 0;   // overtake or slow down
+    const want = -THREE.MathUtils.clamp((laneTarget - player.position.x) * 0.08, -0.25, 0.25);
+    steerIn = THREE.MathUtils.clamp((want - state.heading) * 3, -1, 1);
+  } else {
+    throttle = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1.4 : 0);
+    steerIn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+  }
+  state.speed += throttle * 14 * dt;
+  state.speed -= state.speed * 0.25 * dt;     // drag
+  state.speed = THREE.MathUtils.clamp(state.speed, -8, 62);
+  state.steer = THREE.MathUtils.damp(state.steer, steerIn, 8, dt);
+  state.heading += state.steer * dt * Math.min(1, Math.abs(state.speed) / 8) * 1.4 * Math.sign(state.speed || 1);
+  fwd.set(-Math.sin(state.heading), 0, -Math.cos(state.heading));
+  player.position.addScaledVector(fwd, state.speed * dt);
+  player.position.x = THREE.MathUtils.clamp(player.position.x, -ROAD_W / 2 - WALK_W + 1, ROAD_W / 2 + WALK_W - 1);
+  // body roll + pitch sell weight (juice)
+  state.roll = THREE.MathUtils.damp(state.roll, state.steer * Math.min(1, state.speed / 30) * 0.06, 6, dt);
+  state.pitch = THREE.MathUtils.damp(state.pitch, -throttle * 0.025, 5, dt);
+  player.rotation.set(state.pitch, state.heading, state.roll, 'YXZ');
+  for (const w of player.userData.wheels) w.rotation.x -= state.speed * dt / 0.38;
+
+  let wrap = 0;
+  if (player.position.z < -HALF + 60) wrap = LEN - 160; else if (player.position.z > HALF - 60) wrap = -(LEN - 160);
+  if (wrap) { player.position.z += wrap; camera.position.z += wrap; }
+
+  for (const c of traffic) {
+    c.position.z += c.userData.dir * c.userData.speed * dt;
+    if (c.position.z < -HALF) c.position.z += LEN; if (c.position.z > HALF) c.position.z -= LEN;
+    for (const w of c.userData.wheels) w.rotation.x -= c.userData.speed * dt / 0.38;
+    // crude collision: shove the player out, kill speed, kick the camera (impact juice)
+    const dx = player.position.x - c.position.x, dz = player.position.z - c.position.z;
+    if (Math.abs(dx) < 2.0 && Math.abs(dz) < 4.6) {
+      player.position.z += Math.sign(dz || 1) * (4.6 - Math.abs(dz));
+      state.speed = c.userData.dir * c.userData.speed * -0.5 + state.speed * 0.2;
+      state.shake = 0.6;
+    }
+  }
+
+  // chase camera: critically damped follow, FOV widens with speed, light shake when fast
+  const sp = Math.abs(state.speed);
+  camPos.copy(player.position).addScaledVector(fwd, -8.5 - sp * 0.04).add(v.set(0, 3.0 + sp * 0.01, 0));
+  if (wrap) camera.position.copy(camPos);
+  camera.position.x = THREE.MathUtils.damp(camera.position.x, camPos.x, 5, dt);
+  camera.position.y = THREE.MathUtils.damp(camera.position.y, camPos.y, 5, dt);
+  camera.position.z = THREE.MathUtils.damp(camera.position.z, camPos.z, 5, dt);
+  state.shake = Math.max(0, state.shake - dt * 1.5);
+  const shake = Math.max(0, sp - 35) * 0.0015 + state.shake * state.shake * 0.5;   // speed rumble + impact trauma
+  camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake;
+  lookAt.copy(player.position).addScaledVector(fwd, 6).add(v.set(0, 1.2, 0));
+  camera.lookAt(lookAt);
+  camera.fov = THREE.MathUtils.damp(camera.fov, 60 + sp * 0.32, 3, dt); camera.updateProjectionMatrix();
+
+  // shadows follow the player
+  sun.target.position.copy(player.position);
+  sun.position.copy(player.position).addScaledVector(sunDir, 150);
+
+  document.getElementById('spd').textContent = Math.round(sp * 3.6);
+  if (audio) { audio.o1.frequency.value = 38 + sp * 3.2; audio.o2.frequency.value = 38.5 + sp * 3.2; audio.f.frequency.value = 350 + sp * 25; }
+  grade.uniforms.uTime.value = t % 100;
+}
+
+camera.position.set(2, 4, 132);
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 20), t = clock.elapsedTime;
+  update(dt, t);
+  composer.render(dt);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: phaser-fox-platformer
+expected_outcome: |
+  A single index.html Phaser 3 platformer with a fox, gems and a forest; a coherent palette, parallax depth, particles and juice (tweens, shake, squash), polished HUD; it renders without errors and looks intentionally art-directed.
