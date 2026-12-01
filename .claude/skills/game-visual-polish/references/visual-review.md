@@ -34,6 +34,11 @@ Open each PNG with the Read tool and go through this list. Write down 3-6 concre
 - Silhouettes: are skylines and props all perfect boxes? Add clutter and variation.
 - Is anything alive/moving between frames? Compare consecutive shots.
 
+## 4b. Primitive check (the "everything is boxes" complaint)
+- Could any hero object (player, vehicles, characters) be described as "a box on a box"? Rebuild it from an extruded profile, or load a model.
+- Do walls have relief (normal map) and designed openings (frames, sills), or are they flat colour with dark squares?
+- Is eye level interesting (shops, signs, props), or is it just a wall base meeting the floor?
+
 ## 5. UI
 - Legible over every background (outline/shadow)? Consistent font and spacing? Not covering the action?
 

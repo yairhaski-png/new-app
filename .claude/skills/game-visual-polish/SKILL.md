@@ -46,7 +46,7 @@ If the user gave no direction, pick a strong one that suits the genre and tell t
 
 ### 2. Start from a solid rendering baseline
 
-- **3D in the browser** → Three.js. Copy `assets/threejs-starter.html` (a drivable golden-hour city street with sky, image-based lighting, soft shadows, procedural textures, instancing, GTAO + bloom + grade + SMAA, chase camera, HUD, engine audio). Adapt it rather than starting from a blank scene; for a non-driving game keep the renderer/lighting/post sections and replace the world. All its techniques are explained in `references/threejs-recipes.md`. Read that file before writing 3D rendering code.
+- **3D in the browser** → Three.js. Copy `assets/threejs-starter.html` (a drivable golden-hour city street: sky, image-based lighting, soft shadows, procedural PBR textures with normal maps, detailed facades/shops/neon/props, an extruded car model, traffic, GTAO + bloom + grade + SMAA, chase camera, HUD, engine audio). Its helpers (`textureSet`, `normalFromHeight`, `boxUV`, `put`/`bake`, `extrudeSide`) are reusable in any 3D game. Adapt it rather than starting from a blank scene; for a non-driving game keep the renderer/lighting/post sections and replace the world. All its techniques are explained in `references/threejs-recipes.md`. Read that file before writing 3D rendering code.
 - **2D** → Phaser 3 (or PixiJS). Read `references/2d-recipes.md` for palettes, pixel-art rules, parallax, lighting, particles, and Phaser's built-in FX (bloom, glow, vignette).
 - **Other engines** (Babylon, Godot, Unity): the same principles apply. Babylon's `DefaultRenderingPipeline` gives bloom/tonemapping/grain/vignette in a few lines; use it.
 
@@ -60,6 +60,21 @@ Non-negotiables for 3D: sRGB output + ACES (or AgX) tone mapping, shadows on, an
 - Procedural textures (canvas → `CanvasTexture`) for asphalt, concrete, facades with lit windows, grass, and noise roughness. Scale UVs to world metres so textures never stretch.
 - Fake expensive effects: emissive + bloom for lamps instead of 100 real lights, additive gradient decals for light pools, baked gradient domes for environment light.
 - Add life: something should always be moving (traffic, NPCs, clouds, foliage sway, particles, flickering signs).
+
+### 3b. Kill the "everything is boxes" look (detail pass)
+
+Users judge "cheap" mostly by flat walls and primitive silhouettes. Before calling a scene done, go through this list; the starter shows each one:
+
+- **Relief on every big surface**: paint a height layer alongside the colour and turn it into a normal map (`normalFromHeight` in the starter). Window frames stand out, glass sits recessed, bricks, slabs and cracks catch the low sun.
+- **Facades are designed, not tiled squares**: window frames, mullions, sills, lintels, shutters, AC units, blinds/curtains in lit windows, grime streaks, floor bands. Mix 2-3 styles (stucco, brick, glass office).
+- **Ground floors are different**: recessed shop fronts with lit interiors (shelves, products, people silhouettes), roller shutters with graffiti, awnings, neon signs (flat and blade). A street sells itself at eye level.
+- **Geometry that breaks the box**: cornices, parapets, balconies, fire escapes, rooftop water towers / AC units / antennas, setbacks on towers.
+- **Vehicles and characters are never stacked boxes**: extrude a side profile with wheel arches (`ExtrudeGeometry` + bevel), taper the cabin, add mirrors, light bars, lathe-turned tyres and spoked rims. Better still, load a real glTF model.
+- **Foliage uses alpha-tested leaf textures** (leaflets drawn on a canvas), not solid planes or cones.
+- **Street furniture and road detail**: intersections with crosswalks, manholes, patches, cracks, hydrants, benches, bins, bus stops, traffic lights.
+- **Light at eye level**: shop light spilling onto the pavement, lamp pools, and emissive tinted with colour. Pure-white emissive blows out to flat white panels.
+
+Keep it fast: merge parts per material **per chunk** (e.g. 200 m blocks) rather than into one giant mesh, so off-screen chunks and anything outside the shadow frustum are still culled. Check `renderer.info.render` (calls, triangles) once.
 
 ### 4. Add game feel (juice)
 
@@ -76,7 +91,8 @@ node <skill-dir>/scripts/screenshot.mjs path/to/index.html --out shots --frames 
 - It serves the folder over http, launches Chromium with software WebGL, optionally plays inputs, saves PNGs and prints a report: console errors, failed requests, and per-frame stats (brightness, contrast, colour variety) with flags like "mostly black" or "low contrast: flat".
 - If the CDN is blocked (sandbox), `npm i three` (or phaser) somewhere and pass `--modules <that>/node_modules`; CDN imports are served from it.
 - If Playwright is missing: `npm i -D playwright && npx playwright install chromium`.
-- Headless FPS is software-rendered and very low; ignore it except to compare versions. Wait longer (`--wait 6000`) for heavy scenes.
+- Headless FPS is software-rendered and very low; ignore it except to compare versions. Wait longer (`--wait 15000`+) for heavy scenes.
+- Use `--scale 2` for screenshots you show the user. 1x shots look blurry, and users read that as a bad game.
 
 Then **open every PNG with the Read tool and critique it** using `references/visual-review.md` (composition, value structure, lighting, colour, readability, artefacts). Write the critique down as 3-6 concrete issues ("car paint reads white because the glass cabin reflects the sky"), fix the top ones, and re-shoot. Fix console errors first: a black frame is usually a crash.
 
@@ -93,6 +109,9 @@ Pretty and 10 FPS is not pretty. Keep draw calls low (merge/instance), cap `devi
 - **Black frame**: shader/module error (check the report), missing lights with `MeshStandardMaterial`, camera inside geometry.
 - **Stretched textures**: box UVs are 0-1 per face; rescale them by face size.
 - **Bloom everywhere**: threshold too low; only emissive/HDR values (> 1) should bloom.
+- **Glowing panels that blow out to white**: emissive colours too close to white or intensity too high. Use saturated emissive colours with a gradient.
+- **Glass that reads as a black hole**: pure black glass. Give it a dark blue-grey colour and some metalness so it reflects the environment.
+- **A part silently missing**: a sloppy edit commented out a `scene.add(...)`. The screenshot is the only way to notice.
 - **Muddy shadows / acne**: tune `shadow.bias` / `normalBias`, tighten the shadow camera.
 
 ## Delivering

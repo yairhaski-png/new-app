@@ -21,6 +21,7 @@
 //                          jsdelivr / unpkg / esm.sh are served from it instead
 //                          (use when the CDN is blocked, e.g. in a sandbox)
 //   --label <name>         prefix for file names                (default: shot)
+//   --scale <n>            device pixel ratio; use 2 for shots a person will look at (default: 1)
 //
 // Prints a JSON report: console errors, failed requests, rough FPS, and per-shot
 // image stats (mean brightness, contrast, near-black / blown-out share, colour
@@ -44,7 +45,7 @@ if (!chromium) {
 
 const argv = process.argv.slice(2);
 if (!argv.length || argv.includes('--help')) {
-  console.log(fs.readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 26).join('\n'));
+  console.log(fs.readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 27).join('\n'));
   process.exit(argv.length ? 0 : 1);
 }
 const target = argv[0];
@@ -61,6 +62,7 @@ const interval = +opt('interval', 1200);
 const keyPlan = opt('keys', '');
 const modulesDir = opt('modules', null);
 const label = opt('label', 'shot');
+const scale = +opt('scale', 1);
 fs.mkdirSync(outDir, { recursive: true });
 
 const MIME = {
@@ -92,7 +94,7 @@ if (!/^https?:\/\//.test(target)) {
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
 });
-const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
 
 const errors = [], warnings = [], failed = [];
 page.on('console', m => {
@@ -148,7 +150,7 @@ const shots = [];
 for (let i = 0; i < frames; i++) {
   if (i > 0) await page.waitForTimeout(gap);
   const file = path.join(outDir, `${label}-${String(i + 1).padStart(2, '0')}.png`);
-  const buf = await page.screenshot({ path: file });
+  const buf = await page.screenshot({ path: file, timeout: 180000 });
   shots.push({ file, buf });
 }
 await runPlan;

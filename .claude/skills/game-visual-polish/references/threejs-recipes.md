@@ -127,6 +127,23 @@ Recipes that work well:
 - **Roughness map**: uses the green channel; dark = glossy. Glossy windows on matte walls, puddles on asphalt.
 - **Normal-ish detail**: for stylised looks, skip normal maps; for realism, generate one from a height canvas or use a free texture from Poly Haven / ambientCG.
 
+**Normal maps from a height layer** (the biggest cheap upgrade for flat walls): paint a greyscale height canvas in the same pass as the colour (white = raised), then:
+```js
+function normalFromHeight(hc, strength) {          // Sobel on the height canvas -> tangent-space normal map
+  const w = hc.width, h = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const g = out.getContext('2d'), img = g.createImageData(w, h), d = img.data;
+  const H = (x, y) => src[((((y % h) + h) % h) * w + (((x % w) + w) % w)) * 4] / 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * strength, dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+    const nz = 1 / Math.hypot(dx, dy, 1), i = (y * w + x) * 4;
+    d[i] = (-dx * nz * .5 + .5) * 255; d[i + 1] = (dy * nz * .5 + .5) * 255; d[i + 2] = (nz * .5 + .5) * 255; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return out;          // wrap in CanvasTexture WITHOUT sRGB colour space
+}
+```
+The starter's `textureSet(w, h, paint)` gives the painter four aligned layers (albedo, height, emissive, roughness/metalness packed in G/B) and returns a ready material parameter object.
+
 For bigger projects, write textures with noise (simplex/value noise implemented in JS) rather than random specks.
 
 ## 7. Geometry that doesn't look like primitives
@@ -141,6 +158,18 @@ const faceW = f < 2 ? depth : width;   // BoxGeometry faces: +x,-x,+y,-y,+z,-z, 
 uv.setXY(i, uv.getX(i) * faceW / TILE_METRES + offsetU, uv.getY(i) * height / TILE_METRES + offsetV);
 ```
 
+## 7b. Vehicles from a side profile
+```js
+const s = new THREE.Shape();                          // side view, front at -z, y up
+s.moveTo(-2.3, 0.45); /* nose, hood, beltline, trunk, rear ... */
+s.absarc(1.4, 0.36, 0.47, 0, Math.PI, false);         // rear wheel arch
+s.absarc(-1.4, 0.36, 0.47, 0, Math.PI, false);        // front wheel arch
+const body = new THREE.ExtrudeGeometry(s, { depth: 1.72, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.07, bevelSegments: 3, curveSegments: 9 })
+  .translate(0, 0, -0.86).rotateY(-Math.PI / 2);      // profile -> world z, extrusion -> world x
+// smooth shading: drop uv/normal, mergeVertices, computeVertexNormals
+```
+Do the cabin as a second, narrower extrusion, tapered inwards with height, with a painted roof skin. Add lathe tyres (`LatheGeometry` of a tyre cross-section), spoked rims, light bars and mirrors. See `CAR` in the starter.
+
 ## 8. Instancing and merging
 ```js
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -152,6 +181,8 @@ trees.setMatrixAt(i, new THREE.Matrix4().compose(pos, quat, scale));
 trees.setColorAt(i, color);  // per-instance tint
 ```
 Per-object tint on merged geometry: add a `color` vertex attribute and `vertexColors: true`.
+
+Merge **per material per spatial chunk** (e.g. 200 m), not into one world-sized mesh. A single giant mesh can never be frustum-culled, so it is drawn in full for the camera, the shadow map and the AO pass every frame.
 
 ## 9. Faking expensive lighting
 - **Lamps / neon / windows**: emissive material + bloom. Only 1-4 real lights near the player.
