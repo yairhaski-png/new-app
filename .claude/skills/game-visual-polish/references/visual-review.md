@@ -10,6 +10,11 @@ Open each PNG with the Read tool and go through this list. Write down 3-6 concre
 - Jagged edges everywhere → no anti-aliasing in the post stack (add SMAA/FXAA).
 - Seams, gaps, floating objects, objects intersecting.
 
+## 0b. Appeal in one second
+- Would a stranger scrolling past stop for this frame? If a simpler version looks more inviting, the simpler version is right. Find out why (colour, light, openness) and fix that before adding detail.
+- Is at least a third of the frame sky, water or open space with colour? A frame that is only walls and asphalt reads as grim.
+- Is the frame hazy, washed out or murky anywhere big? That is a failure even if everything else is detailed.
+
 ## 1. Composition and read
 - Squint (imagine it blurred): can you still tell where the player is and where to go? The player/hero must be the highest-contrast element in the frame.
 - Are there distinct foreground, midground and background layers?

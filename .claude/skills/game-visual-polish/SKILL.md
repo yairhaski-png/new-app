@@ -44,9 +44,19 @@ Decide and write down (in a comment at the top of the main file, or an `ART` con
 
 If the user gave no direction, pick a strong one that suits the genre and tell them in one line what you chose.
 
+### 1b. Appeal first: vivid and readable beats dark and detailed
+
+A no-skill baseline with a bright saturated sky, an open beach and simple buildings looked *better* than a dark, hazy street full of detail. People judge a screenshot in a second, by colour, light and composition. Detail comes second. So:
+
+- **Open the composition.** Avoid a narrow canyon of walls: give one side open space (beach, park, water, plaza, valley) so the sky and the light read.
+- **Paint the sky.** A gradient with a visible sun and clouds (the starter's `skyMaterial`) does more for the frame than any building. Pure white or grey sky = failure.
+- **Light what the camera sees.** Put the key light so it hits the faces the player looks at. Backlighting the whole frame makes it muddy.
+- **Saturated, varied palette** for buildings, props and people; a dark grey world reads as cheap however detailed.
+- **Haze is seasoning.** Fog and sun glow should add depth, not wash out a third of the frame.
+
 ### 2. Start from a solid rendering baseline
 
-- **3D in the browser** → Three.js. Copy `assets/threejs-starter.html` (a drivable golden-hour city street: sky, image-based lighting, soft shadows, procedural PBR textures with normal maps, detailed facades/shops/neon/props, an extruded car model, traffic, GTAO + bloom + grade + SMAA, chase camera, HUD, engine audio). Its helpers (`textureSet`, `normalFromHeight`, `boxUV`, `put`/`bake`, `extrudeSide`) are reusable in any 3D game. Adapt it rather than starting from a blank scene; for a non-driving game keep the renderer/lighting/post sections and replace the world. All its techniques are explained in `references/threejs-recipes.md`. Read that file before writing 3D rendering code.
+- **3D in the browser** → Three.js. Copy `assets/threejs-starter.html` (a drivable golden-hour beachfront boulevard: painted sky with clouds, beach, ocean and umbrellas on one side, city on the other, sky, image-based lighting, soft shadows, procedural PBR textures with normal maps, detailed facades/shops/neon/props, an extruded car model, traffic, GTAO + bloom + grade + SMAA, chase camera, HUD, engine audio). Its helpers (`textureSet`, `normalFromHeight`, `boxUV`, `put`/`bake`, `extrudeSide`) are reusable in any 3D game. Adapt it rather than starting from a blank scene; for a non-driving game keep the renderer/lighting/post sections and replace the world. All its techniques are explained in `references/threejs-recipes.md`. Read that file before writing 3D rendering code.
 - **2D** → Phaser 3 (or PixiJS). Read `references/2d-recipes.md` for palettes, pixel-art rules, parallax, lighting, particles, and Phaser's built-in FX (bloom, glow, vignette).
 - **Other engines** (Babylon, Godot, Unity): the same principles apply. Babylon's `DefaultRenderingPipeline` gives bloom/tonemapping/grain/vignette in a few lines; use it.
 
@@ -72,6 +82,7 @@ Users judge "cheap" mostly by flat walls and primitive silhouettes. Before calli
 - **Vehicles and characters are never stacked boxes**: extrude a side profile with wheel arches (`ExtrudeGeometry` + bevel), taper the cabin, add mirrors, light bars, lathe-turned tyres and spoked rims. Better still, load a real glTF model.
 - **Foliage uses alpha-tested leaf textures** (leaflets drawn on a canvas), not solid planes or cones.
 - **Street furniture and road detail**: intersections with crosswalks, manholes, patches, cracks, hydrants, benches, bins, bus stops, traffic lights.
+- **Life**: people walking (instanced, bobbing), traffic, taxis, umbrellas, things that move between frames.
 - **Light at eye level**: shop light spilling onto the pavement, lamp pools, and emissive tinted with colour. Pure-white emissive blows out to flat white panels.
 
 Keep it fast: merge parts per material **per chunk** (e.g. 200 m blocks) rather than into one giant mesh, so off-screen chunks and anything outside the shadow frustum are still culled. Check `renderer.info.render` (calls, triangles) once.
@@ -94,7 +105,7 @@ node <skill-dir>/scripts/screenshot.mjs path/to/index.html --out shots --frames 
 - Headless FPS is software-rendered and very low; ignore it except to compare versions. Wait longer (`--wait 15000`+) for heavy scenes.
 - Use `--scale 2` for screenshots you show the user. 1x shots look blurry, and users read that as a bad game.
 
-Then **open every PNG with the Read tool and critique it** using `references/visual-review.md` (composition, value structure, lighting, colour, readability, artefacts). Write the critique down as 3-6 concrete issues ("car paint reads white because the glass cabin reflects the sky"), fix the top ones, and re-shoot. Fix console errors first: a black frame is usually a crash.
+Then **open every PNG with the Read tool and critique it**. When you can, also compare against a quick no-skill version of the same game or a previous iteration, and keep iterating until the newest one is clearly the best using `references/visual-review.md` (composition, value structure, lighting, colour, readability, artefacts). Write the critique down as 3-6 concrete issues ("car paint reads white because the glass cabin reflects the sky"), fix the top ones, and re-shoot. Fix console errors first: a black frame is usually a crash.
 
 When you report to the user, show them the final screenshot(s) rather than only describing them (SendUserFile, or tell them the path).
 
