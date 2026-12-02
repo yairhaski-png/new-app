@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: gta-style-city-driver
+expected_outcome: |
+  A single index.html driving game with a city, lighting with shadows, post-processing, atmosphere, a chase camera and a HUD; the game renders without console errors and screenshots look cohesive and atmospheric rather than flat primitives; the response sets honest expectations about GTA 6.
