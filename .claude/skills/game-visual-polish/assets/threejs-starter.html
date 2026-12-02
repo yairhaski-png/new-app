@@ -781,8 +781,9 @@ const palmT = new THREE.InstancedMesh(palmTrunk(), new THREE.MeshStandardMateria
 const palmC = new THREE.InstancedMesh(palmCrown(), new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 }), palmSpots.length);
 const lamps = new THREE.InstancedMesh(lampGeo, M.metal, lampSpots.length);
 const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 4.6, 3) }), lampSpots.length);
-const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), // fake light pools instead of 150 real lights
-  new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb070, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }), lampSpots.length);
+// Fake light pools instead of 150 real lights. Opacity 0 in daylight (they read as stains); ~0.35 at dusk/night.
+const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb070, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }), lampSpots.length);
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3();
 palmSpots.forEach(([x, z, py], i) => {
   q.setFromEuler(new THREE.Euler(0, rand(0, Math.PI * 2), 0));

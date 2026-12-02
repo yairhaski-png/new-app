@@ -83,6 +83,7 @@ Users judge "cheap" mostly by flat walls and primitive silhouettes. Before calli
 - **Foliage uses alpha-tested leaf textures** (leaflets drawn on a canvas), not solid planes or cones.
 - **Street furniture and road detail**: intersections with crosswalks, manholes, patches, cracks, hydrants, benches, bins, bus stops, traffic lights.
 - **Life**: people walking (instanced, bobbing), traffic, taxis, umbrellas, things that move between frames.
+- **Match fake lights to the time of day**: lamp pools and glow decals belong to dusk and night. In daylight they read as stains on the road.
 - **Light at eye level**: shop light spilling onto the pavement, lamp pools, and emissive tinted with colour. Pure-white emissive blows out to flat white panels.
 
 Keep it fast: merge parts per material **per chunk** (e.g. 200 m blocks) rather than into one giant mesh, so off-screen chunks and anything outside the shadow frustum are still culled. Check `renderer.info.render` (calls, triangles) once.
