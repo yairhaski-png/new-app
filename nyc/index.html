@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NYC Streets">
+<meta name="theme-color" content="#120c14">
 <title>NYC Streets</title>
 <!--
   NYC STREETS - a GTA-style open-city driving game in Manhattan at golden hour.
@@ -18,7 +23,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Anton&display=swap" rel="stylesheet">
 <style>
   :root { --hud: #fff4e6; --accent: #ffb43a; --pink: #ff4f8b; }
-  html, body { margin: 0; height: 100%; background: #120c14; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #120c14; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; }
   .hud { position: fixed; inset: 0; pointer-events: none; font-family: Rajdhani, 'Segoe UI', system-ui, sans-serif; color: var(--hud); user-select: none; }
   .hud > * { transition: opacity .6s; }
@@ -63,6 +68,20 @@
   #titlecard p { margin-top: 44px; font-size: 20px; letter-spacing: 5px; animation: pulse 1.4s ease-in-out infinite; }
   #titlecard small { display: block; margin-top: 26px; font-size: 14px; letter-spacing: 3px; opacity: .6; line-height: 1.9; }
   @keyframes pulse { 50% { opacity: .35; } }
+  .tbtn { transition: opacity .6s; } body.title .tbtn { opacity: 0; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 9; background: #120c14; color: #fff4e6; font: 700 24px Rajdhani, sans-serif; letter-spacing: 5px; text-align: center; align-items: center; justify-content: center; flex-direction: column; }
+  #rotate b { font-size: 64px; display: block; animation: spin 2s ease-in-out infinite; }
+  @keyframes spin { 0%, 30% { transform: rotate(0); } 70%, 100% { transform: rotate(-90deg); } }
+  @media (pointer: coarse) and (orientation: portrait) { #rotate { display: flex; } }
+  @media (pointer: coarse) {
+    #map { width: 112px; height: 112px; left: max(12px, env(safe-area-inset-left)); top: 76px; bottom: auto; }
+    .speed { right: auto; left: 50%; bottom: 8px; transform: translateX(-50%) skewX(-8deg); text-align: center; }
+    .speed b { font-size: 46px; } .speed span { font-size: 12px; letter-spacing: 4px; } .nitro { margin: 4px auto 0; width: 150px; }
+    .topright { right: max(14px, env(safe-area-inset-right)); top: 10px; } .cash { font-size: 30px; } .stars { font-size: 22px; letter-spacing: 3px; } .health, .nitro { height: 6px; } .health { width: 150px; }
+    .mission { left: max(14px, env(safe-area-inset-left)); top: 8px; max-width: 46vw; } .mission b { font-size: 18px; } .mission span { font-size: 13px; } .mission small { font-size: 10px; }
+    .toast { font-size: 26px; top: 16%; } .banner { font-size: 64px; } .hint { display: none; }
+    #titlecard h1 { font-size: min(18vh, 120px); } #titlecard p { margin-top: 18px; font-size: 18px; } #titlecard small { display: none; }
+  }
   @media (max-width: 800px) { #map { width: 120px; height: 120px; left: 12px; bottom: 12px; } .speed b { font-size: 52px; } .cash { font-size: 30px; } .topright { right: 14px; top: 12px; } .mission { left: 14px; top: 12px; max-width: 200px; } .mission b { font-size: 18px; } }
 </style>
 <script type="importmap">
@@ -86,6 +105,7 @@
   <div class="banner" id="banner"></div>
   <div class="hint ingame" id="hint">W / S GAS &amp; BRAKE &nbsp;·&nbsp; A / D STEER &nbsp;·&nbsp; SPACE HANDBRAKE &nbsp;·&nbsp; SHIFT NITRO</div>
 </div>
+<div id="rotate"><div><b>⟳</b>ROTATE YOUR PHONE<br><span style="font-size:15px;opacity:.7">LANDSCAPE MODE</span></div></div>
 <div id="titlecard">
   <h1>NYC<br>STREETS</h1>
   <h2>MANHATTAN · GOLDEN HOUR</h2>
@@ -121,7 +141,7 @@ const ART = {
 };
 // ---------- renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? (MOBILE ? 1.5 : 1.5) : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;    // applied by OutputPass
 renderer.toneMappingExposure = ART.exposure;
@@ -1735,17 +1755,20 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('pointerdown', () => { if (!G.started) startGame(); });
-if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+const TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+if (TOUCH) { $('startPrompt').textContent = 'TAP TO START'; document.addEventListener('touchmove', e => e.preventDefault(), { passive: false }); for (const ev of ['gesturestart', 'dblclick']) document.addEventListener(ev, e => e.preventDefault()); for (const ev of ['touchend', 'pointerup', 'click']) addEventListener(ev, () => { if (AU && AU.ctx.state !== 'running') AU.ctx.resume(); }); }
+if (TOUCH) {
   const mk = (label, code, css) => {
-    const b = document.createElement('div'); b.textContent = label;
+    const b = document.createElement('div'); b.textContent = label; b.className = 'tbtn';
     b.style.cssText = 'position:fixed;z-index:6;width:70px;height:70px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px Rajdhani,sans-serif;letter-spacing:2px;color:#fff;background:rgba(20,10,30,.45);border:2px solid rgba(255,255,255,.55);user-select:none;touch-action:none;' + css;
     const on = e => { e.preventDefault(); keys[code] = true; if (!G.started) startGame(); }, off = e => { e.preventDefault(); keys[code] = false; };
     b.addEventListener('touchstart', on, { passive: false }); b.addEventListener('touchend', off, { passive: false }); b.addEventListener('touchcancel', off, { passive: false });
     document.body.appendChild(b);
   };
-  mk('◀', 'KeyA', 'left:14px;bottom:150px;'); mk('▶', 'KeyD', 'left:96px;bottom:150px;');
-  mk('GAS', 'KeyW', 'right:14px;bottom:130px;width:84px;height:84px;'); mk('BRAKE', 'KeyS', 'right:110px;bottom:120px;');
-  mk('NITRO', 'ShiftLeft', 'right:14px;bottom:226px;'); mk('DRIFT', 'Space', 'right:96px;bottom:200px;width:60px;height:60px;');
+  const safeL = 'max(18px, env(safe-area-inset-left))', safeR = 'max(18px, env(safe-area-inset-right))';
+  mk('◀', 'KeyA', `left:${safeL};bottom:22px;width:84px;height:84px;font-size:26px;`); mk('▶', 'KeyD', `left:calc(${safeL} + 96px);bottom:22px;width:84px;height:84px;font-size:26px;`);
+  mk('GAS', 'KeyW', `right:${safeR};bottom:22px;width:96px;height:96px;font-size:18px;background:rgba(60,160,90,.45);`); mk('BRAKE', 'KeyS', `right:calc(${safeR} + 108px);bottom:22px;width:78px;height:78px;background:rgba(190,60,60,.4);`);
+  mk('NITRO', 'ShiftLeft', `right:${safeR};bottom:130px;width:66px;height:66px;font-size:12px;background:rgba(60,130,230,.45);`); mk('DRIFT', 'Space', `right:calc(${safeR} + 108px);bottom:110px;width:62px;height:62px;font-size:12px;`);
 }
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 if (auto) window.__nyc = {
@@ -1772,7 +1795,7 @@ function tick(rawDt) {
   updateTraffic(dt); updateCops(dt); updateCash(dt); updateJob(dt); updatePeople(dt, P.x, P.z);
   if (!title && G.state === 'play') pedCollisions();
   if (G.state === 'dead') { G.timer -= dt; if (G.timer <= 0) respawn(); P.vx *= 0.97; P.vz *= 0.97; }
-  drawFleet([...trafficCars, ...parkedCars], P.x, P.z, 190);
+  drawFleet([...trafficCars, ...parkedCars], P.x, P.z, LOW ? 140 : 190);
   updateWorld(dt); updateCamera(dt, title); updateAudio(); if (!title) updateHud(dt);
 }
 if (auto) renderer.info.autoReset = false;
