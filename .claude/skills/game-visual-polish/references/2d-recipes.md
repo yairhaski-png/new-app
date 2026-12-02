@@ -45,6 +45,7 @@ Generate textures at runtime with `this.make.graphics()` → `generateTexture(ke
 - Ambient motion: drifting clouds, swaying grass (sine on x), floating dust particles, flickering lights.
 
 ## 5. Lighting and FX in Phaser (3.60+)
+- **Phaser's camera bloom has no brightness threshold**: it brightens and blurs everything, turning the frame milky. Prefer per-object `preFX.addGlow` on gems and lights; if you use camera bloom, keep strength very low and compare a screenshot with and without it.
 - Built-in FX pipeline: `sprite.preFX.addGlow(color, outer, inner)`, `camera.postFX.addBloom(color, offX, offY, blur, strength)`, `camera.postFX.addVignette(x, y, radius, strength)`, `addColorMatrix()` for grading (`.saturate`, `.contrast`, `.hue`), `addBarrel`, `addShine`, `addPixelate`, `addTiltShift`.
 - Light2D: `this.lights.enable().setAmbientColor(0x303050)`, `sprite.setPipeline('Light2D')`, `this.lights.addLight(x, y, radius, color, intensity)`. Pair with normal maps for depth; even without them, dark ambient + warm torches transforms a scene.
 - A full-screen multiply overlay (dark blue at 40%) with additive light sprites punched in = cheap night scene.
