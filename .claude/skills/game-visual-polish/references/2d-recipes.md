@@ -19,6 +19,13 @@
 - **Hand-painted / illustrated**: textured gradients, soft lighting, larger sprites.
 Mixing styles is the #1 thing that makes 2D games look amateur.
 
+## 1b. Atmosphere must not eat the gameplay
+A test showed a moody forest (light rays, fog, dark trunks) losing to a simpler, brighter one, because in the moody one the gems were small, single-coloured and hard to see. Rules:
+- The play layer (player, platforms, pickups, enemies) is the brightest and most saturated thing on screen. Background layers get lighter and lower-contrast with distance; never darker than the play layer.
+- Collectibles are big (at least ~1/20 of screen height), multi-coloured, outlined, and glowing or bobbing, so they read at a glance.
+- Keep at least half the background in light, open colour (sky, clearings). A wall of dark trunks reads as gloomy.
+- Fog and light rays are seasoning: add them, then check the screenshot is still bright and readable.
+
 ## 2. Palette
 Use a curated palette (Lospec.com palettes such as "Endesga 32", "Resurrect 64", "Sweetie 16", "Apollo"). Rules:
 - Hue-shift ramps: shadows go cooler (toward blue/purple), highlights warmer (toward yellow). Don't just darken the same hue.
